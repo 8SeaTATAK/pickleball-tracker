@@ -148,15 +148,64 @@ node scripts/check-availability.mjs 2026-12-05 19:00 22:00
 
 ---
 
-## 7. 付完款之后：更新页面
+## 7. 付完款之后：记录预订、更新页面
 
-Victor 付完款后，把预订记进 `data/mine.json`，页面（https://8seatatak.github.io/pickleball-tracker/ ）约 1 分钟后显示紫色 ✓。
+Victor 付完款（或者取消了场）后，把预订记进 `data/mine.json`，推送到 GitHub，页面（https://8seatatak.github.io/pickleball-tracker/ ）约 1 分钟后显示紫色 ✓。
 
-- 在**工作副本** `%USERPROFILE%\pickleball-work` 里改，不要动同步副本 `%USERPROFILE%\pickleball-tracker`（它只负责 `git pull`，改了会卡住）。
-- 完全按仓库根目录 `AGENTS.md` 的规则做，特别是：
-  - 第 3 节：先确认悉尼日期，`git pull origin main --ff-only`，在已有内容上合并，不要覆盖。
-  - 第 4 节：格式和换算（每个半小时格写开始时间，24 小时制）。
-  - 第 6 节 A：用第 7 节的命令核对源站，提交信息例如 `Add 11/30 bookings: Premium Ct1 8-10pm`。
+### 7.1 两个文件夹，分工不同
+
+| 文件夹 | 用途 | 能不能改 |
+|---|---|---|
+| `%USERPROFILE%\pickleball-tracker` | 同步副本，每 30 分钟自动 `git pull`。查空场在这里跑 | **只能 `git pull`，不能改任何文件** |
+| `%USERPROFILE%\pickleball-work` | 工作副本，专门用来记录预订并推送 | 只改 `data/mine.json` |
+
+### 7.2 第一次设置（只做一次，要 Victor 配合）
+
+1. 克隆工作副本：
+   ```
+   git clone https://github.com/8SeaTATAK/pickleball-tracker.git %USERPROFILE%\pickleball-work
+   cd %USERPROFILE%\pickleball-work
+   git config user.name "WorkBuddy"
+   git config user.email "workbuddy@users.noreply.github.com"
+   ```
+2. **令牌由 Victor 自己建、自己输**，你不要碰令牌的值：
+   - GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token
+   - Repository access 只选 `8SeaTATAK/pickleball-tracker`，Permissions 里只给 **Contents: Read and write**
+   - 第一次 `git push` 时 Windows 会弹出登录窗（Git Credential Manager），Victor 在弹窗里登录或粘贴令牌，以后会记住。
+
+### 7.3 每次记录的步骤
+
+1. 确认悉尼今天是几号，把订单里的「今晚」「周五」换算成具体日期。
+2. 同步：
+   ```
+   cd %USERPROFILE%\pickleball-work
+   git pull -q origin main --ff-only
+   ```
+3. 每一笔订单跑一次脚本（**不要手改 JSON**，脚本会合并已有记录、换算格子、排好格式，还会去源站核对）：
+   ```
+   node scripts/booking.mjs add    2026-12-04 Ct12 8:30pm 9:30pm
+   node scripts/booking.mjs remove 2026-12-04 Ct3  9:00pm 9:30pm
+   node scripts/booking.mjs show   2026-12-04
+   ```
+   - 场地可以写 `Ct12`、`12`、`Standard PB Ct12`、`Premium Pickleball Court 4`。
+   - 时间写**开始和结束**，12 小时制或 24 小时制都行。8:30pm–9:30pm 会记成 `20:30`、`21:00` 两格。
+   - 同一片场连续的几笔分别跑，脚本会自动合并。
+4. 看脚本最后一行的源站核对：
+   - `✓ live check` 就是对上了。
+   - `⚠ still OPEN`（加了但源站还空着）或 `⚠ still TAKEN`（删了但源站还占着）：可能是没付成功，也可能是网站延迟。**照实告诉 Victor**，几分钟后再跑 `show` 加核对一次。
+5. 给 Victor 看改动，他确认后再推送：
+   ```
+   git diff data/mine.json
+   git add data/mine.json
+   git commit -m "Add 12/4 bookings: Standard Ct12 8:30-9:30pm"
+   git push origin main
+   ```
+6. 推送被拒（Claude 或 Actions 刚推过）：`git pull --rebase origin main` 后再 `git push`。**不要 force push。** rebase 冲突就停下来告诉 Victor。
+7. 回复 Victor：把 `show` 的输出（当天全部预订、格数、金额合计）发给他，附上 commit 短哈希。
+
+### 7.4 不要做的事
+
 - 只改 `data/mine.json`。不碰 `history.json`、`availability.json`、`index.html`、`scrape.mjs`。
-- 推送被拒（别人刚推过）：`git pull --rebase origin main` 后再推，不要 force push。
-- 推送前把改动的 diff 给 Victor 看一眼。
+- 不要删今天之前的日期，`scrape.mjs` 会自动把它们归档到统计里。
+- 不要在同步副本 `%USERPROFILE%\pickleball-tracker` 里改东西。
+- Victor 只是让你查空场或者加购物车时，不要动 `mine.json`。付完款他说了，才记录。
